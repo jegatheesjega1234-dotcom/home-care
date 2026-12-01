@@ -1,0 +1,483 @@
+const express = require('express')
+const cors = require('cors')
+const mongoose = require('mongoose')
+require('dotenv').config()
+
+const Customer = require('./customer')
+const Booking = require('./booking')
+const Provider = require('./provider')
+const Service = require('./service')
+
+const app = express()
+
+// Middleware
+app.use(cors())
+app.use(express.json())
+
+app.use((req, res, next) => {
+  console.log(req.method, req.url)
+  next()
+})
+
+// MongoDB Connection
+mongoose.connect(process.env.MONGO_URI)
+  .then(() => {
+    console.log('MongoDB Connected Successfully!')
+  })
+  .catch(error => {
+    console.error('MongoDB Connection Error:', error.message)
+  })
+
+// Homepage
+app.get('/', (req, res) => {
+  res.send('Welcome to Home Care Backend!')
+})
+
+// Default Services
+const defaultServices = [
+  'Plumbing',
+  'Electrician',
+  'Cleaning',
+  'AC Repair',
+  'Painting',
+  'Carpentry'
+]
+
+// Get All Services
+app.get('/api/services', async (req, res) => {
+  try {
+    let services = await Service.find().sort({ createdAt: 1 })
+
+    // Add default services if database is empty
+    if (services.length === 0) {
+      await Service.insertMany(
+        defaultServices.map(name => ({ name }))
+      )
+
+      services = await Service.find().sort({ createdAt: 1 })
+    }
+
+    res.json(services)
+
+  } catch (error) {
+    console.error('Get Services Error:', error.message)
+    res.status(500).json({
+      message: 'Error loading services'
+    })
+  }
+})
+
+// Admin - Add New Service
+app.post('/api/admin/services', async (req, res) => {
+  try {
+    const { name } = req.body
+
+    if (!name || !name.trim()) {
+      return res.status(400).json({
+        message: 'Please enter service name'
+      })
+    }
+
+    const serviceName = name.trim()
+
+    const existingService = await Service.findOne({
+      name: { $regex: `^${serviceName}$`, $options: 'i' }
+    })
+
+    if (existingService) {
+      return res.status(400).json({
+        message: 'Service already exists'
+      })
+    }
+
+    const service = new Service({
+      name: serviceName
+    })
+
+    await service.save()
+
+    res.status(201).json({
+      message: 'Service added successfully!',
+      service
+    })
+
+  } catch (error) {
+    console.error('Add Service Error:', error.message)
+
+    res.status(500).json({
+      message: 'Could not add service'
+    })
+  }
+})
+
+// Admin - Delete Service
+app.delete('/api/admin/services/:id', async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        message: 'Invalid service ID'
+      })
+    }
+
+    const service = await Service.findByIdAndDelete(req.params.id)
+
+    if (!service) {
+      return res.status(404).json({
+        message: 'Service not found'
+      })
+    }
+
+    res.json({
+      message: 'Service deleted successfully!'
+    })
+
+  } catch (error) {
+    console.error('Delete Service Error:', error.message)
+
+    res.status(500).json({
+      message: 'Could not delete service'
+    })
+  }
+})
+
+// Customer Registration
+app.post('/api/register', async (req, res) => {
+  try {
+    const { name, email, password } = req.body
+
+    if (!name || !email || !password) {
+      return res.status(400).json({
+        message: 'Please fill all fields'
+      })
+    }
+
+    const existingCustomer = await Customer.findOne({
+      email: email.toLowerCase()
+    })
+
+    if (existingCustomer) {
+      return res.status(400).json({
+        message: 'Email already registered'
+      })
+    }
+
+    const customer = new Customer({
+      name,
+      email: email.toLowerCase(),
+      password
+    })
+
+    await customer.save()
+
+    console.log('Saved Customer ID:', customer._id)
+    console.log('Database Name:', mongoose.connection.name)
+
+    res.status(201).json({
+      message: 'Registration successful!',
+      customer: {
+        id: customer._id,
+        name: customer.name,
+        email: customer.email
+      }
+    })
+
+  } catch (error) {
+    console.error('Registration Error:', error.message)
+
+    res.status(500).json({
+      message: 'Registration failed'
+    })
+  }
+})
+
+// Provider Registration
+app.post('/api/provider/register', async (req, res) => {
+  try {
+    const { name, email, password, phone, service } = req.body
+
+    if (!name || !email || !password || !phone || !service) {
+      return res.status(400).json({
+        message: 'Please fill all fields'
+      })
+    }
+
+    const existingProvider = await Provider.findOne({
+      email: email.toLowerCase()
+    })
+
+    if (existingProvider) {
+      return res.status(400).json({
+        message: 'Provider email already registered'
+      })
+    }
+
+    const provider = new Provider({
+      name,
+      email: email.toLowerCase(),
+      password,
+      phone,
+      service
+    })
+
+    await provider.save()
+
+    res.status(201).json({
+      message: 'Provider registration successful!'
+    })
+
+  } catch (error) {
+    console.error('Provider Registration Error:', error.message)
+
+    res.status(500).json({
+      message: 'Provider registration failed'
+    })
+  }
+})
+
+// Provider Login
+app.post('/api/provider/login', async (req, res) => {
+  try {
+    const { email, password } = req.body
+
+    const provider = await Provider.findOne({
+      email: email.toLowerCase()
+    })
+
+    if (!provider || provider.password !== password) {
+      return res.status(401).json({
+        message: 'Invalid provider email or password'
+      })
+    }
+
+    res.json({
+      message: 'Provider login successful!',
+      provider: {
+        id: provider._id,
+        name: provider.name,
+        email: provider.email,
+        service: provider.service
+      }
+    })
+
+  } catch (error) {
+    console.error('Provider Login Error:', error.message)
+
+    res.status(500).json({
+      message: 'Provider login failed'
+    })
+  }
+})
+
+// Customer Login
+app.post('/api/login', async (req, res) => {
+  try {
+    const { email, password } = req.body
+
+    if (!email || !password) {
+      return res.status(400).json({
+        message: 'Please enter email and password'
+      })
+    }
+
+    const customer = await Customer.findOne({
+      email: email.toLowerCase()
+    })
+
+    if (!customer || customer.password !== password) {
+      return res.status(401).json({
+        message: 'Invalid email or password'
+      })
+    }
+
+    res.json({
+      message: 'Login successful!',
+      customer: {
+        id: customer._id,
+        name: customer.name,
+        email: customer.email
+      }
+    })
+
+  } catch (error) {
+    console.error('Login Error:', error.message)
+
+    res.status(500).json({
+      message: 'Login failed'
+    })
+  }
+})
+
+// Admin Login
+app.post('/api/admin/login', (req, res) => {
+  const { email, password } = req.body
+
+  if (
+    email === 'admin@homecare.com' &&
+    password === 'admin123'
+  ) {
+    return res.json({
+      message: 'Admin login successful!'
+    })
+  }
+
+  res.status(401).json({
+    message: 'Invalid admin email or password'
+  })
+})
+
+// Get All Customers
+app.get('/api/admin/customers', async (req, res) => {
+  try {
+    const customers = await Customer.find().select('-password')
+    res.json(customers)
+
+  } catch (error) {
+    console.error(error.message)
+
+    res.status(500).json({
+      message: 'Error loading customers'
+    })
+  }
+})
+
+// Get All Providers
+app.get('/api/admin/providers', async (req, res) => {
+  try {
+    const providers = await Provider.find().select('-password')
+    res.json(providers)
+
+  } catch (error) {
+    console.error(error.message)
+
+    res.status(500).json({
+      message: 'Error loading providers'
+    })
+  }
+})
+
+// Get Customer / Provider Bookings
+app.get('/api/bookings', async (req, res) => {
+  try {
+    const { email, service } = req.query
+
+    let filter = {}
+
+    if (email) {
+      filter.customerEmail = email.toLowerCase()
+    }
+
+    if (service) {
+      filter.service = service
+    }
+
+    const bookings = await Booking.find(filter).sort({
+      createdAt: -1
+    })
+
+    res.json(bookings)
+
+  } catch (error) {
+    console.error('Get Bookings Error:', error.message)
+
+    res.status(500).json({
+      message: 'Error loading bookings'
+    })
+  }
+})
+
+// Admin - Get All Bookings
+app.get('/api/admin/bookings', async (req, res) => {
+  try {
+    const bookings = await Booking.find().sort({
+      createdAt: -1
+    })
+
+    res.json(bookings)
+
+  } catch (error) {
+    console.error(error.message)
+
+    res.status(500).json({
+      message: 'Error loading all bookings'
+    })
+  }
+})
+
+// Create New Booking
+app.post('/api/bookings', async (req, res) => {
+  try {
+    const {
+      customerName,
+      customerEmail,
+      service,
+      address,
+      bookingDate
+    } = req.body
+
+    const booking = new Booking({
+      customerName,
+      customerEmail,
+      service,
+      address,
+      bookingDate
+    })
+
+    await booking.save()
+
+    res.status(201).json({
+      message: 'Booking successful!',
+      booking
+    })
+
+  } catch (error) {
+    console.error('Booking Error:', error.message)
+
+    res.status(500).json({
+      message: 'Booking failed'
+    })
+  }
+})
+
+// Update Booking Status
+app.put('/api/bookings/:id', async (req, res) => {
+  try {
+    const { status } = req.body
+
+    if (!['Accepted', 'Rejected'].includes(status)) {
+      return res.status(400).json({
+        message: 'Invalid booking status'
+      })
+    }
+
+    const booking = await Booking.findByIdAndUpdate(
+      req.params.id,
+      { status },
+      { new: true, runValidators: true }
+    )
+
+    if (!booking) {
+      return res.status(404).json({
+        message: 'Booking not found'
+      })
+    }
+
+    res.json({
+      message: 'Booking status updated successfully!',
+      booking
+    })
+
+  } catch (error) {
+    console.error('Update Booking Error:', error.message)
+
+    res.status(500).json({
+      message: 'Could not update booking status'
+    })
+  }
+})
+
+// Start Server
+const PORT = 5000
+
+app.listen(PORT, () => {
+  console.log(`Home Care server running on http://localhost:${PORT}`)
+})

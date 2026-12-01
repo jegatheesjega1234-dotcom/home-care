@@ -1,0 +1,924 @@
+import { useState, useEffect } from 'react'
+import API from './api'
+import './App.css'
+
+function App() {
+  const [page, setPage] = useState('home')
+  const [role, setRole] = useState('Customer')
+  const [active, setActive] = useState('Dashboard')
+
+  const [name, setName] = useState('Customer')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [phone, setPhone] = useState('')
+
+  const [providerService, setProviderService] = useState('')
+  const [message, setMessage] = useState('')
+
+  const [selectedService, setSelectedService] = useState('')
+  const [address, setAddress] = useState('')
+  const [bookingDate, setBookingDate] = useState('')
+
+  const [backendServices, setBackendServices] = useState([])
+  const [myBookings, setMyBookings] = useState([])
+  const [providerBookings, setProviderBookings] = useState([])
+
+  // Admin states
+  const [adminCustomers, setAdminCustomers] = useState([])
+  const [adminProviders, setAdminProviders] = useState([])
+  const [adminBookings, setAdminBookings] = useState([])
+  const [newService, setNewService] = useState('')
+
+  // Load Admin Data
+  useEffect(() => {
+    if (page === 'admin') {
+      API.get('/api/admin/customers')
+        .then(response => setAdminCustomers(response.data))
+        .catch(error => console.error('Error loading customers:', error))
+
+      API.get('/api/admin/providers')
+        .then(response => setAdminProviders(response.data))
+        .catch(error => console.error('Error loading providers:', error))
+
+      API.get('/api/admin/bookings')
+        .then(response => setAdminBookings(response.data))
+        .catch(error => console.error('Error loading bookings:', error))
+    }
+  }, [page])
+
+  // Load Services
+  useEffect(() => {
+    API.get('/api/services')
+      .then(response => setBackendServices(response.data))
+      .catch(error => console.error('Error loading services:', error))
+  }, [])
+
+  // Load Customer Bookings
+  useEffect(() => {
+    if (email && page === 'dashboard') {
+      API.get(`/api/bookings?email=${encodeURIComponent(email)}`)
+        .then(response => setMyBookings(response.data))
+        .catch(error => console.error('Error loading bookings:', error))
+    }
+  }, [email, page])
+
+  // Load Provider Bookings
+  useEffect(() => {
+    if (page === 'provider' && providerService) {
+      API.get(`/api/bookings?service=${encodeURIComponent(providerService)}`)
+        .then(response => setProviderBookings(response.data))
+        .catch(error => console.error('Error loading provider bookings:', error))
+    }
+  }, [page, providerService])
+
+  // Service Icons
+  const serviceIcons = {
+    Plumbing: '🔧',
+    Electrician: '⚡',
+    Cleaning: '🧹',
+    'AC Repair': '❄️',
+    Painting: '🎨',
+    Carpentry: '🪚'
+  }
+
+  const services = backendServices.map(item => [
+    serviceIcons[item.name] || '🏠',
+    item.name
+  ])
+
+  // Login Function
+  const login = async (e) => {
+    e.preventDefault()
+
+    // Admin Login
+    if (role === 'Admin') {
+      try {
+        const response = await API.post('/api/admin/login', {
+          email,
+          password
+        })
+
+        setMessage(response.data.message)
+        setActive('Dashboard')
+        setPage('admin')
+
+      } catch (error) {
+        setMessage(error.response?.data?.message || 'Admin login failed')
+      }
+
+      return
+    }
+
+    // Provider Login
+    if (role === 'Provider') {
+      try {
+        const response = await API.post('/api/provider/login', {
+          email,
+          password
+        })
+
+        setName(response.data.provider.name)
+        setEmail(response.data.provider.email)
+        setProviderService(response.data.provider.service)
+        setMessage(response.data.message)
+        setActive('Dashboard')
+        setPage('provider')
+
+      } catch (error) {
+        setMessage(error.response?.data?.message || 'Provider login failed')
+      }
+
+      return
+    }
+
+    // Customer Login
+    try {
+      const response = await API.post('/api/login', {
+        email,
+        password
+      })
+
+      setName(response.data.customer.name)
+      setEmail(response.data.customer.email)
+      setMessage(response.data.message)
+      setActive('Dashboard')
+      setPage('dashboard')
+
+    } catch (error) {
+      setMessage(error.response?.data?.message || 'Login failed')
+    }
+  }
+
+  // Provider Update Booking Status
+  const updateJob = async (id, status) => {
+    try {
+      const response = await API.put(`/api/bookings/${id}`, {
+        status
+      })
+
+      setProviderBookings(previousBookings =>
+        previousBookings.map(booking =>
+          booking._id === id ? response.data.booking : booking
+        )
+      )
+
+      alert(response.data.message)
+
+    } catch (error) {
+      alert(error.response?.data?.message || 'Could not update booking status')
+    }
+  }
+
+  // Admin Update Booking Status
+  const updateAdminBooking = async (id, status) => {
+    try {
+      const response = await API.put(`/api/bookings/${id}`, {
+        status
+      })
+
+      setAdminBookings(previousBookings =>
+        previousBookings.map(booking =>
+          booking._id === id ? response.data.booking : booking
+        )
+      )
+
+      alert(response.data.message)
+
+    } catch (error) {
+      alert(error.response?.data?.message || 'Could not update booking')
+    }
+  }
+
+  // Admin Add Service
+  const addService = async (e) => {
+    e.preventDefault()
+
+    try {
+      const response = await API.post('/api/admin/services', {
+        name: newService
+      })
+
+      alert(response.data.message)
+      setNewService('')
+
+      const updatedServices = await API.get('/api/services')
+      setBackendServices(updatedServices.data)
+
+    } catch (error) {
+      alert(error.response?.data?.message || 'Could not add service')
+    }
+  }
+
+  // Admin Delete Service
+  const deleteService = async (id) => {
+    const confirmDelete = window.confirm(
+      'Are you sure you want to delete this service?'
+    )
+
+    if (!confirmDelete) return
+
+    try {
+      const response = await API.delete(`/api/admin/services/${id}`)
+
+      alert(response.data.message)
+
+      const updatedServices = await API.get('/api/services')
+      setBackendServices(updatedServices.data)
+
+    } catch (error) {
+      alert(error.response?.data?.message || 'Could not delete service')
+    }
+  }
+
+  // Registration Function
+  const register = async (e) => {
+    e.preventDefault()
+
+    try {
+      if (role === 'Provider') {
+        const response = await API.post('/api/provider/register', {
+          name,
+          email,
+          password,
+          phone,
+          service: providerService
+        })
+
+        setMessage(response.data.message)
+        setPage('login')
+
+        setName('Customer')
+        setEmail('')
+        setPassword('')
+        setPhone('')
+        setProviderService('')
+
+        return
+      }
+
+      const response = await API.post('/api/register', {
+        name,
+        email,
+        password
+      })
+
+      setMessage(response.data.message)
+      setPage('login')
+
+      setName('Customer')
+      setEmail('')
+      setPassword('')
+      setPhone('')
+
+    } catch (error) {
+      setMessage(error.response?.data?.message || 'Registration failed')
+    }
+  }
+
+  // Create Customer Booking
+  const createBooking = async (e) => {
+    e.preventDefault()
+
+    try {
+      const response = await API.post('/api/bookings', {
+        customerName: name,
+        customerEmail: email,
+        service: selectedService,
+        address,
+        bookingDate
+      })
+
+      setMessage(response.data.message)
+      alert('Booking successful!')
+
+      setSelectedService('')
+      setAddress('')
+      setBookingDate('')
+
+      const bookingsResponse = await API.get(
+        `/api/bookings?email=${encodeURIComponent(email)}`
+      )
+
+      setMyBookings(bookingsResponse.data)
+
+    } catch (error) {
+      alert(error.response?.data?.message || 'Booking failed')
+    }
+  }
+
+  return (
+    <>
+      {/* HEADER */}
+      <header>
+        <h2>🏠 Home Care</h2>
+
+        <nav>
+          <a href="#" onClick={() => setPage('home')}>Home</a>
+          <a href="#" onClick={() => setPage('login')}>Login</a>
+          <a href="#" onClick={() => setPage('register')}>Register</a>
+        </nav>
+      </header>
+
+      {/* HOME PAGE */}
+      {page === 'home' && (
+        <>
+          <section className="hero">
+            <h1>Your Home, Our Responsibility</h1>
+            <p>Book trusted professionals for all your home needs.</p>
+
+            <button onClick={() => setPage('login')}>
+              Get Started
+            </button>
+          </section>
+
+          <section className="services">
+            <h2>Our Services</h2>
+
+            <div className="service-list">
+              {services.map(service => (
+                <div className="service" key={service[1]}>
+                  <span>{service[0]}</span>
+                  <h3>{service[1]}</h3>
+
+                  <button onClick={() => setPage('login')}>
+                    Book Now
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="about">
+            <h2>About Home Care</h2>
+            <p>We connect customers with trusted home service providers.</p>
+          </section>
+        </>
+      )}
+
+      {/* LOGIN PAGE */}
+      {page === 'login' && (
+        <section className="auth-container">
+          <h2>Welcome Back!</h2>
+          <p>Login to your Home Care account</p>
+
+          {message && <p>{message}</p>}
+
+          <form onSubmit={login}>
+            <input
+              type="email"
+              placeholder="Email Address"
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              required
+            />
+
+            <input
+              type="password"
+              placeholder="Password"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              required
+            />
+
+            <select
+              value={role}
+              onChange={e => setRole(e.target.value)}
+            >
+              <option value="Customer">Customer</option>
+              <option value="Provider">Provider</option>
+              <option value="Admin">Admin</option>
+            </select>
+
+            <button type="submit">Login</button>
+          </form>
+
+          <p>
+            Don't have an account?
+            <span onClick={() => setPage('register')}> Register</span>
+          </p>
+        </section>
+      )}
+
+      {/* REGISTER PAGE */}
+      {page === 'register' && (
+        <section className="auth-container">
+          <h2>Create Account</h2>
+          <p>Join Home Care today</p>
+
+          {message && <p>{message}</p>}
+
+          <form onSubmit={register}>
+            <input
+              placeholder="Full Name"
+              value={name === 'Customer' ? '' : name}
+              required
+              onChange={e => setName(e.target.value)}
+            />
+
+            <input
+              type="email"
+              placeholder="Email Address"
+              value={email}
+              required
+              onChange={e => setEmail(e.target.value)}
+            />
+
+            <input
+              type="tel"
+              placeholder="Phone Number"
+              value={phone}
+              required
+              onChange={e => setPhone(e.target.value)}
+            />
+
+            <input
+              type="password"
+              placeholder="Create Password"
+              value={password}
+              required
+              onChange={e => setPassword(e.target.value)}
+            />
+
+            <select
+              value={role}
+              onChange={e => setRole(e.target.value)}
+            >
+              <option value="Customer">Customer</option>
+              <option value="Provider">Provider</option>
+            </select>
+
+            {role === 'Provider' && (
+              <select
+                value={providerService}
+                onChange={e => setProviderService(e.target.value)}
+                required
+              >
+                <option value="">Select Your Service</option>
+
+                {services.map(s => (
+                  <option key={s[1]} value={s[1]}>
+                    {s[1]}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button type="submit">Register</button>
+          </form>
+        </section>
+      )}
+
+      {/* CUSTOMER DASHBOARD */}
+      {page === 'dashboard' && (
+        <div className="dashboard">
+          <aside className="sidebar">
+            <h2>🏠 Home Care</h2>
+
+            {['Dashboard', 'Book Service', 'My Bookings', 'Profile'].map(item => (
+              <button
+                key={item}
+                className={active === item ? 'active' : ''}
+                onClick={() => setActive(item)}
+              >
+                {item}
+              </button>
+            ))}
+
+            <button onClick={() => {
+              setPage('home')
+              setPassword('')
+            }}>
+              Logout
+            </button>
+          </aside>
+
+          <main className="dashboard-content">
+            <h1>Welcome, {name}!</h1>
+
+            {active === 'Dashboard' && (
+              <>
+                <p>Your Customer Dashboard</p>
+                <h2>Available Services</h2>
+
+                <div className="service-list">
+                  {services.map(service => (
+                    <div className="service" key={service[1]}>
+                      <span>{service[0]}</span>
+                      <h3>{service[1]}</h3>
+
+                      <button onClick={() => setActive('Book Service')}>
+                        Book Now
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {active === 'Book Service' && (
+              <>
+                <h2>Book a Service</h2>
+
+                <form className="booking-form" onSubmit={createBooking}>
+                  <label>Select Service</label>
+
+                  <select
+                    value={selectedService}
+                    onChange={e => setSelectedService(e.target.value)}
+                    required
+                  >
+                    <option value="">Choose service</option>
+
+                    {services.map(s => (
+                      <option key={s[1]} value={s[1]}>
+                        {s[1]}
+                      </option>
+                    ))}
+                  </select>
+
+                  <label>Address</label>
+
+                  <input
+                    type="text"
+                    placeholder="Enter your address"
+                    value={address}
+                    onChange={e => setAddress(e.target.value)}
+                    required
+                  />
+
+                  <label>Booking Date</label>
+
+                  <input
+                    type="date"
+                    value={bookingDate}
+                    onChange={e => setBookingDate(e.target.value)}
+                    min={new Date().toISOString().split('T')[0]}
+                    required
+                  />
+
+                  <button type="submit">Confirm Booking</button>
+                </form>
+              </>
+            )}
+
+            {active === 'My Bookings' && (
+              <div className="booking-list">
+                <h2>My Bookings</h2>
+
+                {myBookings.length === 0 ? (
+                  <p>No bookings yet</p>
+                ) : (
+                  myBookings.map(booking => (
+                    <div className="booking-card" key={booking._id}>
+                      <h3>{booking.service}</h3>
+                      <p>Customer: {booking.customerName}</p>
+                      <p>Address: {booking.address}</p>
+                      <p>Date: {new Date(booking.bookingDate).toLocaleDateString()}</p>
+                      <p>Status: {booking.status}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {active === 'Profile' && (
+              <>
+                <h2>My Profile</h2>
+                <p>Name: {name}</p>
+                <p>Role: Customer</p>
+                <p>Email: {email}</p>
+              </>
+            )}
+          </main>
+        </div>
+      )}
+
+      {/* PROVIDER DASHBOARD */}
+      {page === 'provider' && (
+        <div className="dashboard">
+          <aside className="sidebar">
+            <h2>🏠 Home Care</h2>
+
+            {['Dashboard', 'New Requests', 'My Jobs', 'Earnings', 'Profile'].map(item => (
+              <button
+                key={item}
+                className={active === item ? 'active' : ''}
+                onClick={() => setActive(item)}
+              >
+                {item}
+              </button>
+            ))}
+
+            <button onClick={() => {
+              setPage('home')
+              setPassword('')
+            }}>
+              Logout
+            </button>
+          </aside>
+
+          <main className="dashboard-content">
+            <h1>Provider Dashboard</h1>
+            <p>Welcome, {name}!</p>
+            <p>Your Service: {providerService}</p>
+
+            {active === 'Dashboard' && (
+              <div className="stats">
+                <div>
+                  New Requests
+                  <h2>
+                    {providerBookings.filter(j => j.status === 'Pending').length}
+                  </h2>
+                </div>
+
+                <div>
+                  Accepted Jobs
+                  <h2>
+                    {providerBookings.filter(j => j.status === 'Accepted').length}
+                  </h2>
+                </div>
+
+                <div>
+                  Rejected Jobs
+                  <h2>
+                    {providerBookings.filter(j => j.status === 'Rejected').length}
+                  </h2>
+                </div>
+              </div>
+            )}
+
+            {active === 'New Requests' && (
+              <>
+                <h2>Customer Requests</h2>
+
+                {providerBookings.filter(
+                  booking => booking.status === 'Pending'
+                ).length === 0 ? (
+                  <p>No new requests.</p>
+                ) : (
+                  providerBookings
+                    .filter(booking => booking.status === 'Pending')
+                    .map(booking => (
+                      <div className="job-card" key={booking._id}>
+                        <h3>{booking.service}</h3>
+                        <p>Customer: {booking.customerName}</p>
+                        <p>Email: {booking.customerEmail}</p>
+                        <p>Address: {booking.address}</p>
+                        <p>Date: {new Date(booking.bookingDate).toLocaleDateString()}</p>
+                        <p>Status: {booking.status}</p>
+
+                        <button onClick={() =>
+                          updateJob(booking._id, 'Accepted')
+                        }>
+                          Accept
+                        </button>
+
+                        <button
+                          className="reject"
+                          onClick={() =>
+                            updateJob(booking._id, 'Rejected')
+                          }
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    ))
+                )}
+              </>
+            )}
+
+            {active === 'My Jobs' && (
+              <>
+                <h2>My Jobs</h2>
+
+                {providerBookings.filter(
+                  booking => booking.status === 'Accepted'
+                ).length === 0 ? (
+                  <p>No accepted jobs yet.</p>
+                ) : (
+                  providerBookings
+                    .filter(booking => booking.status === 'Accepted')
+                    .map(booking => (
+                      <div className="job-card" key={booking._id}>
+                        <h3>{booking.service}</h3>
+                        <p>Customer: {booking.customerName}</p>
+                        <p>Address: {booking.address}</p>
+                        <p>Status: {booking.status}</p>
+                      </div>
+                    ))
+                )}
+              </>
+            )}
+
+            {/* Provider Earnings */}
+            {active === 'Earnings' && (
+              <>
+                <h2>My Earnings</h2>
+
+                <div className="stats">
+                  <div>
+                    Total Accepted Jobs
+                    <h2>
+                      {providerBookings.filter(
+                        job => job.status === 'Accepted'
+                      ).length}
+                    </h2>
+                  </div>
+
+                  <div>
+                    Total Earnings
+                    <h2>
+                      ₹{providerBookings.filter(
+                        job => job.status === 'Accepted'
+                      ).length * 500}
+                    </h2>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {active === 'Profile' && (
+              <>
+                <h2>Provider Profile</h2>
+                <p>Name: {name}</p>
+                <p>Email: {email}</p>
+                <p>Service: {providerService}</p>
+              </>
+            )}
+          </main>
+        </div>
+      )}
+
+      {/* ADMIN DASHBOARD */}
+      {page === 'admin' && (
+        <div className="dashboard">
+          <aside className="sidebar">
+            <h2>🏠 Home Care</h2>
+
+            {['Dashboard', 'Customers', 'Providers', 'Bookings', 'Services'].map(item => (
+              <button
+                key={item}
+                className={active === item ? 'active' : ''}
+                onClick={() => setActive(item)}
+              >
+                {item}
+              </button>
+            ))}
+
+            <button onClick={() => {
+              setPage('home')
+              setPassword('')
+            }}>
+              Logout
+            </button>
+          </aside>
+
+          <main className="dashboard-content">
+            <h1>Admin Dashboard</h1>
+
+            {active === 'Dashboard' && (
+              <>
+                <p>Welcome to Home Care Administration</p>
+
+                <div className="stats">
+                  <div>
+                    Total Customers
+                    <h2>{adminCustomers.length}</h2>
+                  </div>
+
+                  <div>
+                    Total Providers
+                    <h2>{adminProviders.length}</h2>
+                  </div>
+
+                  <div>
+                    Total Bookings
+                    <h2>{adminBookings.length}</h2>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {active === 'Customers' && (
+              <>
+                <h2>Customer Management</h2>
+
+                {adminCustomers.length === 0 ? (
+                  <p>No customers found.</p>
+                ) : (
+                  adminCustomers.map(customer => (
+                    <div className="job-card" key={customer._id}>
+                      <h3>{customer.name}</h3>
+                      <p>Email: {customer.email}</p>
+                    </div>
+                  ))
+                )}
+              </>
+            )}
+
+            {active === 'Providers' && (
+              <>
+                <h2>Provider Management</h2>
+
+                {adminProviders.length === 0 ? (
+                  <p>No providers found.</p>
+                ) : (
+                  adminProviders.map(provider => (
+                    <div className="job-card" key={provider._id}>
+                      <h3>{provider.name}</h3>
+                      <p>Email: {provider.email}</p>
+                      <p>Phone: {provider.phone}</p>
+                      <p>Service: {provider.service}</p>
+                    </div>
+                  ))
+                )}
+              </>
+            )}
+
+            {active === 'Bookings' && (
+              <>
+                <h2>All Bookings</h2>
+
+                {adminBookings.length === 0 ? (
+                  <p>No bookings found.</p>
+                ) : (
+                  adminBookings.map(booking => (
+                    <div className="job-card" key={booking._id}>
+                      <h3>{booking.service}</h3>
+                      <p>Customer: {booking.customerName}</p>
+                      <p>Email: {booking.customerEmail}</p>
+                      <p>Address: {booking.address}</p>
+                      <p>Date: {new Date(booking.bookingDate).toLocaleDateString()}</p>
+                      <p>Status: {booking.status}</p>
+
+                      <button
+                        onClick={() =>
+                          updateAdminBooking(booking._id, 'Accepted')
+                        }
+                        disabled={booking.status === 'Accepted'}
+                      >
+                        Accept
+                      </button>
+
+                      <button
+                        className="reject"
+                        onClick={() =>
+                          updateAdminBooking(booking._id, 'Rejected')
+                        }
+                        disabled={booking.status === 'Rejected'}
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  ))
+                )}
+              </>
+            )}
+
+            {/* Admin Service Management */}
+            {active === 'Services' && (
+              <>
+                <h2>Service Management</h2>
+
+                <form onSubmit={addService}>
+                  <input
+                    type="text"
+                    placeholder="Enter new service name"
+                    value={newService}
+                    onChange={e => setNewService(e.target.value)}
+                    required
+                  />
+
+                  <button type="submit">Add Service</button>
+                </form>
+
+                <h3>Available Services</h3>
+
+                {backendServices.length === 0 ? (
+                  <p>No services found.</p>
+                ) : (
+                  backendServices.map(service => (
+                    <div className="job-card" key={service._id}>
+                      <h3>
+                        {serviceIcons[service.name] || '🏠'} {service.name}
+                      </h3>
+
+                      <button
+                        className="reject"
+                        onClick={() => deleteService(service._id)}
+                      >
+                        Delete Service
+                      </button>
+                    </div>
+                  ))
+                )}
+              </>
+            )}
+          </main>
+        </div>
+      )}
+    </>
+  )
+}
+
+export default App
