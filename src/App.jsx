@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import API from './api'
 import './App.css'
 
@@ -54,22 +54,69 @@ function App() {
   }, [])
 
   // Load Customer Bookings
-  useEffect(() => {
-    if (email && page === 'dashboard') {
-      API.get(`/api/bookings?email=${encodeURIComponent(email)}`)
-        .then(response => setMyBookings(response.data))
-        .catch(error => console.error('Error loading bookings:', error))
+  const loadCustomerBookings = useCallback(async () => {
+    if (!email) return
+
+    try {
+      const response = await API.get(
+        `/api/bookings?email=${encodeURIComponent(email)}`
+      )
+      setMyBookings(response.data)
+    } catch (error) {
+      console.error('Error loading customer bookings:', error)
     }
-  }, [email, page])
+  }, [email])
+
+  useEffect(() => {
+    if (page === 'dashboard') {
+      loadCustomerBookings()
+    }
+  }, [page, active, loadCustomerBookings])
 
   // Load Provider Bookings
-  useEffect(() => {
-    if (page === 'provider' && providerService) {
-      API.get(`/api/bookings?service=${encodeURIComponent(providerService)}`)
-        .then(response => setProviderBookings(response.data))
-        .catch(error => console.error('Error loading provider bookings:', error))
+  const loadProviderBookings = useCallback(async () => {
+    if (!providerService || !email) return
+
+    try {
+      // Get requests for the provider's service.
+      const serviceResponse = await API.get(
+        `/api/bookings?service=${encodeURIComponent(providerService)}`
+      )
+
+      // Get bookings assigned to this provider.
+      const assignedResponse = await API.get(
+        `/api/bookings?providerEmail=${encodeURIComponent(email)}`
+      )
+
+      const pendingBookings = serviceResponse.data.filter(
+        booking => booking.status === 'Pending'
+      )
+
+      const assignedBookings = assignedResponse.data.filter(
+        booking => booking.providerEmail?.toLowerCase() === email.toLowerCase()
+      )
+
+      // Combine pending requests and this provider's assigned jobs.
+      const combined = [
+        ...pendingBookings,
+        ...assignedBookings.filter(
+          assigned => !pendingBookings.some(
+            pending => pending._id === assigned._id
+          )
+        )
+      ]
+
+      setProviderBookings(combined)
+    } catch (error) {
+      console.error('Error loading provider bookings:', error)
     }
-  }, [page, providerService])
+  }, [providerService, email])
+
+  useEffect(() => {
+    if (page === 'provider') {
+      loadProviderBookings()
+    }
+  }, [page, active, loadProviderBookings])
 
   // Service Icons
   const serviceIcons = {
@@ -90,7 +137,6 @@ function App() {
   const login = async (e) => {
     e.preventDefault()
 
-    // Admin Login
     if (role === 'Admin') {
       try {
         const response = await API.post('/api/admin/login', {
@@ -101,7 +147,6 @@ function App() {
         setMessage(response.data.message)
         setActive('Dashboard')
         setPage('admin')
-
       } catch (error) {
         setMessage(error.response?.data?.message || 'Admin login failed')
       }
@@ -109,7 +154,6 @@ function App() {
       return
     }
 
-    // Provider Login
     if (role === 'Provider') {
       try {
         const response = await API.post('/api/provider/login', {
@@ -117,14 +161,15 @@ function App() {
           password
         })
 
-        setName(response.data.provider.name)
-        setEmail(response.data.provider.email)
-        setPhone(response.data.provider.phone || '')
-        setProviderService(response.data.provider.service)
+        const provider = response.data.provider
+
+        setName(provider.name)
+        setEmail(provider.email)
+        setPhone(provider.phone || '')
+        setProviderService(provider.service)
         setMessage(response.data.message)
         setActive('Dashboard')
         setPage('provider')
-
       } catch (error) {
         setMessage(error.response?.data?.message || 'Provider login failed')
       }
@@ -132,20 +177,20 @@ function App() {
       return
     }
 
-    // Customer Login
     try {
       const response = await API.post('/api/login', {
         email,
         password
       })
 
-      setName(response.data.customer.name)
-      setEmail(response.data.customer.email)
-      setPhone(response.data.customer.phone || '')
+      const customer = response.data.customer
+
+      setName(customer.name)
+      setEmail(customer.email)
+      setPhone(customer.phone || '')
       setMessage(response.data.message)
       setActive('Dashboard')
       setPage('dashboard')
-
     } catch (error) {
       setMessage(error.response?.data?.message || 'Login failed')
     }
@@ -155,17 +200,12 @@ function App() {
   const updateJob = async (id, status) => {
     try {
       const response = await API.put(`/api/bookings/${id}`, {
-        status
+        status,
+        providerEmail: email
       })
 
-      setProviderBookings(previousBookings =>
-        previousBookings.map(booking =>
-          booking._id === id ? response.data.booking : booking
-        )
-      )
-
       alert(response.data.message)
-
+      await loadProviderBookings()
     } catch (error) {
       alert(error.response?.data?.message || 'Could not update booking status')
     }
@@ -185,7 +225,6 @@ function App() {
       )
 
       alert(response.data.message)
-
     } catch (error) {
       alert(error.response?.data?.message || 'Could not update booking')
     }
@@ -205,7 +244,6 @@ function App() {
 
       const updatedServices = await API.get('/api/services')
       setBackendServices(updatedServices.data)
-
     } catch (error) {
       alert(error.response?.data?.message || 'Could not add service')
     }
@@ -226,7 +264,6 @@ function App() {
 
       const updatedServices = await API.get('/api/services')
       setBackendServices(updatedServices.data)
-
     } catch (error) {
       alert(error.response?.data?.message || 'Could not delete service')
     }
@@ -272,7 +309,6 @@ function App() {
       setEmail('')
       setPassword('')
       setPhone('')
-
     } catch (error) {
       setMessage(error.response?.data?.message || 'Registration failed')
     }
@@ -298,15 +334,25 @@ function App() {
       setAddress('')
       setBookingDate('')
 
-      const bookingsResponse = await API.get(
-        `/api/bookings?email=${encodeURIComponent(email)}`
-      )
-
-      setMyBookings(bookingsResponse.data)
-
+      await loadCustomerBookings()
+      setActive('My Bookings')
     } catch (error) {
       alert(error.response?.data?.message || 'Booking failed')
     }
+  }
+
+  // Logout
+  const logout = () => {
+    setPage('home')
+    setActive('Dashboard')
+    setPassword('')
+    setEmail('')
+    setPhone('')
+    setName('Customer')
+    setProviderService('')
+    setProviderBookings([])
+    setMyBookings([])
+    setMessage('')
   }
 
   return (
@@ -487,12 +533,7 @@ function App() {
               </button>
             ))}
 
-            <button onClick={() => {
-              setPage('home')
-              setPassword('')
-            }}>
-              Logout
-            </button>
+            <button onClick={logout}>Logout</button>
           </aside>
 
           <main className="dashboard-content">
@@ -574,10 +615,30 @@ function App() {
                   myBookings.map(booking => (
                     <div className="booking-card" key={booking._id}>
                       <h3>{booking.service}</h3>
-                      <p>Customer: {booking.customerName}</p>
                       <p>Address: {booking.address}</p>
-                      <p>Date: {new Date(booking.bookingDate).toLocaleDateString()}</p>
+                      <p>
+                        Date: {new Date(booking.bookingDate).toLocaleDateString()}
+                      </p>
                       <p>Status: {booking.status}</p>
+
+                      {booking.status === 'Accepted' && (
+                        <div className="contact-details">
+                          <h4>Assigned Service Provider</h4>
+                          <p>Name: {booking.providerName || 'Not available'}</p>
+                          <p>
+                            Mobile Number:{' '}
+                            {booking.providerPhone || 'Not available'}
+                          </p>
+                        </div>
+                      )}
+
+                      {booking.status === 'Pending' && (
+                        <p>Waiting for a provider to accept your booking.</p>
+                      )}
+
+                      {booking.status === 'Rejected' && (
+                        <p>Your booking was rejected.</p>
+                      )}
                     </div>
                   ))
                 )}
@@ -613,12 +674,7 @@ function App() {
               </button>
             ))}
 
-            <button onClick={() => {
-              setPage('home')
-              setPassword('')
-            }}>
-              Logout
-            </button>
+            <button onClick={logout}>Logout</button>
           </aside>
 
           <main className="dashboard-content">
@@ -668,7 +724,9 @@ function App() {
                         <p>Customer: {booking.customerName}</p>
                         <p>Email: {booking.customerEmail}</p>
                         <p>Address: {booking.address}</p>
-                        <p>Date: {new Date(booking.bookingDate).toLocaleDateString()}</p>
+                        <p>
+                          Date: {new Date(booking.bookingDate).toLocaleDateString()}
+                        </p>
                         <p>Status: {booking.status}</p>
 
                         <button onClick={() =>
@@ -706,15 +764,26 @@ function App() {
                       <div className="job-card" key={booking._id}>
                         <h3>{booking.service}</h3>
                         <p>Customer: {booking.customerName}</p>
+                        <p>Email: {booking.customerEmail}</p>
                         <p>Address: {booking.address}</p>
+                        <p>
+                          Date: {new Date(booking.bookingDate).toLocaleDateString()}
+                        </p>
                         <p>Status: {booking.status}</p>
+
+                        <div className="contact-details">
+                          <h4>Customer Contact Details</h4>
+                          <p>
+                            Mobile Number:{' '}
+                            {booking.customerPhone || 'Not available'}
+                          </p>
+                        </div>
                       </div>
                     ))
                 )}
               </>
             )}
 
-            {/* Provider Earnings */}
             {active === 'Earnings' && (
               <>
                 <h2>My Earnings</h2>
@@ -770,12 +839,7 @@ function App() {
               </button>
             ))}
 
-            <button onClick={() => {
-              setPage('home')
-              setPassword('')
-            }}>
-              Logout
-            </button>
+            <button onClick={logout}>Logout</button>
           </aside>
 
           <main className="dashboard-content">
@@ -833,7 +897,7 @@ function App() {
                     <div className="job-card" key={provider._id}>
                       <h3>{provider.name}</h3>
                       <p>Email: {provider.email}</p>
-                      <p>Phone: {provider.phone}</p>
+                      <p>Phone: {provider.phone || 'Not available'}</p>
                       <p>Service: {provider.service}</p>
                     </div>
                   ))
@@ -854,8 +918,19 @@ function App() {
                       <p>Customer: {booking.customerName}</p>
                       <p>Email: {booking.customerEmail}</p>
                       <p>Address: {booking.address}</p>
-                      <p>Date: {new Date(booking.bookingDate).toLocaleDateString()}</p>
+                      <p>
+                        Date: {new Date(booking.bookingDate).toLocaleDateString()}
+                      </p>
                       <p>Status: {booking.status}</p>
+
+                      {booking.status === 'Accepted' && (
+                        <>
+                          <p>Provider: {booking.providerName || 'Not assigned'}</p>
+                          <p>
+                            Provider Phone: {booking.providerPhone || 'Not available'}
+                          </p>
+                        </>
+                      )}
 
                       <button
                         onClick={() =>
@@ -881,7 +956,6 @@ function App() {
               </>
             )}
 
-            {/* Admin Service Management */}
             {active === 'Services' && (
               <>
                 <h2>Service Management</h2>
