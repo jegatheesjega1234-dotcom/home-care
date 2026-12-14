@@ -378,17 +378,28 @@ app.get('/api/bookings', async (req, res) => {
       return res.json(safeBookings)
     }
 
-    // Provider sees customer contact only for jobs assigned to them.
+    // Provider sees customer contact only for accepted jobs assigned to them.
     if (providerEmail) {
-      const safeBookings = bookings.map(booking => {
-        const item = booking.toObject()
+      const safeBookings = await Promise.all(
+        bookings.map(async booking => {
+          const item = booking.toObject()
 
-        if (item.status !== 'Accepted') {
-          item.customerPhone = ''
-        }
+          if (item.status === 'Accepted') {
+            // Recover phone number for older bookings if missing.
+            if (!item.customerPhone) {
+              const customer = await Customer.findOne({
+                email: item.customerEmail.trim().toLowerCase()
+              })
 
-        return item
-      })
+              item.customerPhone = customer?.phone || ''
+            }
+          } else {
+            item.customerPhone = ''
+          }
+
+          return item
+        })
+      )
 
       return res.json(safeBookings)
     }
