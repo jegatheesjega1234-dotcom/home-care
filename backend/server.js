@@ -62,7 +62,9 @@ app.post('/api/admin/services', async (req, res) => {
     const { name } = req.body
 
     if (!name || !name.trim()) {
-      return res.status(400).json({ message: 'Please enter service name' })
+      return res.status(400).json({
+        message: 'Please enter service name'
+      })
     }
 
     const serviceName = name.trim()
@@ -72,7 +74,9 @@ app.post('/api/admin/services', async (req, res) => {
     })
 
     if (existingService) {
-      return res.status(400).json({ message: 'Service already exists' })
+      return res.status(400).json({
+        message: 'Service already exists'
+      })
     }
 
     const service = new Service({ name: serviceName })
@@ -147,8 +151,6 @@ app.post('/api/register', async (req, res) => {
     })
 
     await customer.save()
-
-    console.log('Saved Customer ID:', customer._id)
 
     res.status(201).json({
       message: 'Registration successful!',
@@ -305,13 +307,17 @@ app.post('/api/admin/login', (req, res) => {
     email === 'admin@homecare.com' &&
     password === 'admin123'
   ) {
-    return res.json({ message: 'Admin login successful!' })
+    return res.json({
+      message: 'Admin login successful!'
+    })
   }
 
-  res.status(401).json({ message: 'Invalid admin email or password' })
+  res.status(401).json({
+    message: 'Invalid admin email or password'
+  })
 })
 
-// Get All Customers
+// Admin - Get All Customers
 app.get('/api/admin/customers', async (req, res) => {
   try {
     const customers = await Customer.find().select('-password')
@@ -322,7 +328,7 @@ app.get('/api/admin/customers', async (req, res) => {
   }
 })
 
-// Get All Providers
+// Admin - Get All Providers
 app.get('/api/admin/providers', async (req, res) => {
   try {
     const providers = await Provider.find().select('-password')
@@ -336,17 +342,66 @@ app.get('/api/admin/providers', async (req, res) => {
 // Get Customer / Provider Bookings
 app.get('/api/bookings', async (req, res) => {
   try {
-    const { email, service } = req.query
+    const { email, service, providerEmail } = req.query
+
     let filter = {}
 
-    if (email) filter.customerEmail = email.toLowerCase()
-    if (service) filter.service = service
+    if (email) {
+      filter.customerEmail = email.trim().toLowerCase()
+    }
+
+    if (providerEmail) {
+      filter.providerEmail = providerEmail.trim().toLowerCase()
+    }
+
+    if (service) {
+      filter.service = service
+    }
 
     const bookings = await Booking.find(filter).sort({
       createdAt: -1
     })
 
-    res.json(bookings)
+    // Customer sees provider contact only after acceptance.
+    if (email) {
+      const safeBookings = bookings.map(booking => {
+        const item = booking.toObject()
+
+        if (item.status !== 'Accepted') {
+          item.providerPhone = ''
+          item.providerName = ''
+        }
+
+        return item
+      })
+
+      return res.json(safeBookings)
+    }
+
+    // Provider sees customer contact only for jobs assigned to them.
+    if (providerEmail) {
+      const safeBookings = bookings.map(booking => {
+        const item = booking.toObject()
+
+        if (item.status !== 'Accepted') {
+          item.customerPhone = ''
+        }
+
+        return item
+      })
+
+      return res.json(safeBookings)
+    }
+
+    // Service-only lookup: do not expose phone numbers.
+    const safeBookings = bookings.map(booking => {
+      const item = booking.toObject()
+      item.customerPhone = ''
+      item.providerPhone = ''
+      return item
+    })
+
+    res.json(safeBookings)
   } catch (error) {
     console.error('Get Bookings Error:', error.message)
     res.status(500).json({ message: 'Error loading bookings' })
@@ -371,19 +426,42 @@ app.get('/api/admin/bookings', async (req, res) => {
 app.post('/api/bookings', async (req, res) => {
   try {
     const {
-      customerName,
       customerEmail,
       service,
       address,
       bookingDate
     } = req.body
 
+    if (!customerEmail || !service || !address || !bookingDate) {
+      return res.status(400).json({
+        message: 'Please fill all booking fields'
+      })
+    }
+
+    const customer = await Customer.findOne({
+      email: customerEmail.trim().toLowerCase()
+    })
+
+    if (!customer) {
+      return res.status(404).json({
+        message: 'Customer account not found'
+      })
+    }
+
+    if (!customer.phone) {
+      return res.status(400).json({
+        message: 'Please add your mobile number to your profile'
+      })
+    }
+
     const booking = new Booking({
-      customerName,
-      customerEmail,
+      customerName: customer.name,
+      customerEmail: customer.email,
+      customerPhone: customer.phone,
       service,
       address,
-      bookingDate
+      bookingDate,
+      status: 'Pending'
     })
 
     await booking.save()
@@ -398,10 +476,10 @@ app.post('/api/bookings', async (req, res) => {
   }
 })
 
-// Update Booking Status
+// Update Booking Status / Provider Accept or Reject
 app.put('/api/bookings/:id', async (req, res) => {
   try {
-    const { status } = req.body
+    const { status, providerEmail } = req.body
 
     if (!['Accepted', 'Rejected'].includes(status)) {
       return res.status(400).json({
@@ -409,15 +487,53 @@ app.put('/api/bookings/:id', async (req, res) => {
       })
     }
 
-    const booking = await Booking.findByIdAndUpdate(
-      req.params.id,
-      { status },
-      { new: true, runValidators: true }
-    )
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        message: 'Invalid booking ID'
+      })
+    }
+
+    const booking = await Booking.findById(req.params.id)
 
     if (!booking) {
-      return res.status(404).json({ message: 'Booking not found' })
+      return res.status(404).json({
+        message: 'Booking not found'
+      })
     }
+
+    // Provider action
+    if (providerEmail) {
+      const provider = await Provider.findOne({
+        email: providerEmail.trim().toLowerCase()
+      })
+
+      if (!provider) {
+        return res.status(404).json({
+          message: 'Provider account not found'
+        })
+      }
+
+      if (provider.service !== booking.service) {
+        return res.status(403).json({
+          message: 'You cannot update a booking for another service'
+        })
+      }
+
+      if (booking.status !== 'Pending') {
+        return res.status(400).json({
+          message: 'This booking has already been processed'
+        })
+      }
+
+      if (status === 'Accepted') {
+        booking.providerName = provider.name
+        booking.providerEmail = provider.email
+        booking.providerPhone = provider.phone
+      }
+    }
+
+    booking.status = status
+    await booking.save()
 
     res.json({
       message: 'Booking status updated successfully!',
