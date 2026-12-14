@@ -119,6 +119,7 @@ function App() {
 
         setName(response.data.provider.name)
         setEmail(response.data.provider.email)
+        setPhone(response.data.provider.phone || '')
         setProviderService(response.data.provider.service)
         setMessage(response.data.message)
         setActive('Dashboard')
@@ -140,6 +141,7 @@ function App() {
 
       setName(response.data.customer.name)
       setEmail(response.data.customer.email)
+      setPhone(response.data.customer.phone || '')
       setMessage(response.data.message)
       setActive('Dashboard')
       setPage('dashboard')
@@ -259,7 +261,8 @@ function App() {
       const response = await API.post('/api/register', {
         name,
         email,
-        password
+        password,
+        phone
       })
 
       setMessage(response.data.message)
@@ -587,6 +590,7 @@ function App() {
                 <p>Name: {name}</p>
                 <p>Role: Customer</p>
                 <p>Email: {email}</p>
+                <p>Mobile Number: {phone || 'Not available'}</p>
               </>
             )}
           </main>
@@ -742,6 +746,7 @@ function App() {
                 <h2>Provider Profile</h2>
                 <p>Name: {name}</p>
                 <p>Email: {email}</p>
+                <p>Mobile Number: {phone || 'Not available'}</p>
                 <p>Service: {providerService}</p>
               </>
             )}
@@ -810,6 +815,7 @@ function App() {
                     <div className="job-card" key={customer._id}>
                       <h3>{customer.name}</h3>
                       <p>Email: {customer.email}</p>
+                      <p>Phone: {customer.phone || 'Not available'}</p>
                     </div>
                   ))
                 )}
