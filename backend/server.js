@@ -203,7 +203,7 @@ app.post('/api/provider/register', async (req, res) => {
       email: cleanEmail,
       password,
       phone: cleanPhone,
-      service
+      service: service.trim()
     })
 
     await provider.save()
@@ -344,7 +344,7 @@ app.get('/api/bookings', async (req, res) => {
   try {
     const { email, service, providerEmail } = req.query
 
-    let filter = {}
+    const filter = {}
 
     if (email) {
       filter.customerEmail = email.trim().toLowerCase()
@@ -385,7 +385,6 @@ app.get('/api/bookings', async (req, res) => {
           const item = booking.toObject()
 
           if (item.status === 'Accepted') {
-            // Recover phone number for older bookings if missing.
             if (!item.customerPhone) {
               const customer = await Customer.findOne({
                 email: item.customerEmail.trim().toLowerCase()
@@ -512,10 +511,19 @@ app.put('/api/bookings/:id', async (req, res) => {
       })
     }
 
+    // A provider must be identified when accepting a booking.
+    if (status === 'Accepted' && !providerEmail) {
+      return res.status(400).json({
+        message: 'Provider email is missing. Please log in as a provider and try again.'
+      })
+    }
+
     // Provider action
     if (providerEmail) {
+      const cleanProviderEmail = providerEmail.trim().toLowerCase()
+
       const provider = await Provider.findOne({
-        email: providerEmail.trim().toLowerCase()
+        email: cleanProviderEmail
       })
 
       if (!provider) {
@@ -524,7 +532,15 @@ app.put('/api/bookings/:id', async (req, res) => {
         })
       }
 
-      if (provider.service !== booking.service) {
+      const providerService = String(provider.service || '')
+        .trim()
+        .toLowerCase()
+
+      const bookingService = String(booking.service || '')
+        .trim()
+        .toLowerCase()
+
+      if (providerService !== bookingService) {
         return res.status(403).json({
           message: 'You cannot update a booking for another service'
         })
@@ -539,12 +555,21 @@ app.put('/api/bookings/:id', async (req, res) => {
       if (status === 'Accepted') {
         booking.providerName = provider.name
         booking.providerEmail = provider.email
-        booking.providerPhone = provider.phone
+        booking.providerPhone = provider.phone || ''
       }
     }
 
     booking.status = status
+
     await booking.save()
+
+    console.log('Booking Updated:', {
+      bookingId: booking._id,
+      status: booking.status,
+      providerName: booking.providerName,
+      providerEmail: booking.providerEmail,
+      providerPhone: booking.providerPhone
+    })
 
     res.json({
       message: 'Booking status updated successfully!',
