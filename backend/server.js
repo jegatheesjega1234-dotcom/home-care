@@ -378,7 +378,7 @@ app.get('/api/bookings', async (req, res) => {
       return res.json(safeBookings)
     }
 
-    // Provider sees customer contact only for accepted jobs assigned to them.
+    // Provider sees assigned accepted jobs.
     if (providerEmail) {
       const safeBookings = await Promise.all(
         bookings.map(async booking => {
@@ -403,7 +403,7 @@ app.get('/api/bookings', async (req, res) => {
       return res.json(safeBookings)
     }
 
-    // Service-only lookup: do not expose phone numbers.
+    // Service-only lookup: hide contact numbers.
     const safeBookings = bookings.map(booking => {
       const item = booking.toObject()
       item.customerPhone = ''
@@ -511,14 +511,13 @@ app.put('/api/bookings/:id', async (req, res) => {
       })
     }
 
-    // A provider must be identified when accepting a booking.
+    // Acceptance must always identify the provider.
     if (status === 'Accepted' && !providerEmail) {
       return res.status(400).json({
         message: 'Provider email is missing. Please log in as a provider and try again.'
       })
     }
 
-    // Provider action
     if (providerEmail) {
       const cleanProviderEmail = providerEmail.trim().toLowerCase()
 
@@ -567,8 +566,7 @@ app.put('/api/bookings/:id', async (req, res) => {
       bookingId: booking._id,
       status: booking.status,
       providerName: booking.providerName,
-      providerEmail: booking.providerEmail,
-      providerPhone: booking.providerPhone
+      providerEmail: booking.providerEmail
     })
 
     res.json({
