@@ -21,12 +21,8 @@ app.use((req, res, next) => {
 
 // MongoDB Connection
 mongoose.connect(process.env.MONGO_URI)
-  .then(() => {
-    console.log('MongoDB Connected Successfully!')
-  })
-  .catch(error => {
-    console.error('MongoDB Connection Error:', error.message)
-  })
+  .then(() => console.log('MongoDB Connected Successfully!'))
+  .catch(error => console.error('MongoDB Connection Error:', error.message))
 
 // Homepage
 app.get('/', (req, res) => {
@@ -48,34 +44,25 @@ app.get('/api/services', async (req, res) => {
   try {
     let services = await Service.find().sort({ createdAt: 1 })
 
-    // Add default services if database is empty
     if (services.length === 0) {
-      await Service.insertMany(
-        defaultServices.map(name => ({ name }))
-      )
-
+      await Service.insertMany(defaultServices.map(name => ({ name })))
       services = await Service.find().sort({ createdAt: 1 })
     }
 
     res.json(services)
-
   } catch (error) {
     console.error('Get Services Error:', error.message)
-    res.status(500).json({
-      message: 'Error loading services'
-    })
+    res.status(500).json({ message: 'Error loading services' })
   }
 })
 
-// Admin - Add New Service
+// Admin - Add Service
 app.post('/api/admin/services', async (req, res) => {
   try {
     const { name } = req.body
 
     if (!name || !name.trim()) {
-      return res.status(400).json({
-        message: 'Please enter service name'
-      })
+      return res.status(400).json({ message: 'Please enter service name' })
     }
 
     const serviceName = name.trim()
@@ -85,28 +72,19 @@ app.post('/api/admin/services', async (req, res) => {
     })
 
     if (existingService) {
-      return res.status(400).json({
-        message: 'Service already exists'
-      })
+      return res.status(400).json({ message: 'Service already exists' })
     }
 
-    const service = new Service({
-      name: serviceName
-    })
-
+    const service = new Service({ name: serviceName })
     await service.save()
 
     res.status(201).json({
       message: 'Service added successfully!',
       service
     })
-
   } catch (error) {
     console.error('Add Service Error:', error.message)
-
-    res.status(500).json({
-      message: 'Could not add service'
-    })
+    res.status(500).json({ message: 'Could not add service' })
   }
 })
 
@@ -114,45 +92,45 @@ app.post('/api/admin/services', async (req, res) => {
 app.delete('/api/admin/services/:id', async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(400).json({
-        message: 'Invalid service ID'
-      })
+      return res.status(400).json({ message: 'Invalid service ID' })
     }
 
     const service = await Service.findByIdAndDelete(req.params.id)
 
     if (!service) {
-      return res.status(404).json({
-        message: 'Service not found'
-      })
+      return res.status(404).json({ message: 'Service not found' })
     }
 
-    res.json({
-      message: 'Service deleted successfully!'
-    })
-
+    res.json({ message: 'Service deleted successfully!' })
   } catch (error) {
     console.error('Delete Service Error:', error.message)
-
-    res.status(500).json({
-      message: 'Could not delete service'
-    })
+    res.status(500).json({ message: 'Could not delete service' })
   }
 })
 
 // Customer Registration
 app.post('/api/register', async (req, res) => {
   try {
-    const { name, email, password } = req.body
+    const { name, email, password, phone } = req.body
 
-    if (!name || !email || !password) {
+    if (!name || !email || !password || !phone) {
       return res.status(400).json({
         message: 'Please fill all fields'
       })
     }
 
+    const cleanPhone = String(phone).trim()
+
+    if (!/^\+?[0-9]{10,15}$/.test(cleanPhone)) {
+      return res.status(400).json({
+        message: 'Enter a valid mobile number'
+      })
+    }
+
+    const cleanEmail = email.trim().toLowerCase()
+
     const existingCustomer = await Customer.findOne({
-      email: email.toLowerCase()
+      email: cleanEmail
     })
 
     if (existingCustomer) {
@@ -162,31 +140,28 @@ app.post('/api/register', async (req, res) => {
     }
 
     const customer = new Customer({
-      name,
-      email: email.toLowerCase(),
-      password
+      name: name.trim(),
+      email: cleanEmail,
+      password,
+      phone: cleanPhone
     })
 
     await customer.save()
 
     console.log('Saved Customer ID:', customer._id)
-    console.log('Database Name:', mongoose.connection.name)
 
     res.status(201).json({
       message: 'Registration successful!',
       customer: {
         id: customer._id,
         name: customer.name,
-        email: customer.email
+        email: customer.email,
+        phone: customer.phone
       }
     })
-
   } catch (error) {
     console.error('Registration Error:', error.message)
-
-    res.status(500).json({
-      message: 'Registration failed'
-    })
+    res.status(500).json({ message: 'Registration failed' })
   }
 })
 
@@ -201,8 +176,18 @@ app.post('/api/provider/register', async (req, res) => {
       })
     }
 
+    const cleanPhone = String(phone).trim()
+
+    if (!/^\+?[0-9]{10,15}$/.test(cleanPhone)) {
+      return res.status(400).json({
+        message: 'Enter a valid mobile number'
+      })
+    }
+
+    const cleanEmail = email.trim().toLowerCase()
+
     const existingProvider = await Provider.findOne({
-      email: email.toLowerCase()
+      email: cleanEmail
     })
 
     if (existingProvider) {
@@ -212,22 +197,27 @@ app.post('/api/provider/register', async (req, res) => {
     }
 
     const provider = new Provider({
-      name,
-      email: email.toLowerCase(),
+      name: name.trim(),
+      email: cleanEmail,
       password,
-      phone,
+      phone: cleanPhone,
       service
     })
 
     await provider.save()
 
     res.status(201).json({
-      message: 'Provider registration successful!'
+      message: 'Provider registration successful!',
+      provider: {
+        id: provider._id,
+        name: provider.name,
+        email: provider.email,
+        phone: provider.phone,
+        service: provider.service
+      }
     })
-
   } catch (error) {
     console.error('Provider Registration Error:', error.message)
-
     res.status(500).json({
       message: 'Provider registration failed'
     })
@@ -239,8 +229,14 @@ app.post('/api/provider/login', async (req, res) => {
   try {
     const { email, password } = req.body
 
+    if (!email || !password) {
+      return res.status(400).json({
+        message: 'Please enter email and password'
+      })
+    }
+
     const provider = await Provider.findOne({
-      email: email.toLowerCase()
+      email: email.trim().toLowerCase()
     })
 
     if (!provider || provider.password !== password) {
@@ -255,16 +251,13 @@ app.post('/api/provider/login', async (req, res) => {
         id: provider._id,
         name: provider.name,
         email: provider.email,
+        phone: provider.phone,
         service: provider.service
       }
     })
-
   } catch (error) {
     console.error('Provider Login Error:', error.message)
-
-    res.status(500).json({
-      message: 'Provider login failed'
-    })
+    res.status(500).json({ message: 'Provider login failed' })
   }
 })
 
@@ -280,7 +273,7 @@ app.post('/api/login', async (req, res) => {
     }
 
     const customer = await Customer.findOne({
-      email: email.toLowerCase()
+      email: email.trim().toLowerCase()
     })
 
     if (!customer || customer.password !== password) {
@@ -294,16 +287,13 @@ app.post('/api/login', async (req, res) => {
       customer: {
         id: customer._id,
         name: customer.name,
-        email: customer.email
+        email: customer.email,
+        phone: customer.phone || ''
       }
     })
-
   } catch (error) {
     console.error('Login Error:', error.message)
-
-    res.status(500).json({
-      message: 'Login failed'
-    })
+    res.status(500).json({ message: 'Login failed' })
   }
 })
 
@@ -315,14 +305,10 @@ app.post('/api/admin/login', (req, res) => {
     email === 'admin@homecare.com' &&
     password === 'admin123'
   ) {
-    return res.json({
-      message: 'Admin login successful!'
-    })
+    return res.json({ message: 'Admin login successful!' })
   }
 
-  res.status(401).json({
-    message: 'Invalid admin email or password'
-  })
+  res.status(401).json({ message: 'Invalid admin email or password' })
 })
 
 // Get All Customers
@@ -330,13 +316,9 @@ app.get('/api/admin/customers', async (req, res) => {
   try {
     const customers = await Customer.find().select('-password')
     res.json(customers)
-
   } catch (error) {
     console.error(error.message)
-
-    res.status(500).json({
-      message: 'Error loading customers'
-    })
+    res.status(500).json({ message: 'Error loading customers' })
   }
 })
 
@@ -345,13 +327,9 @@ app.get('/api/admin/providers', async (req, res) => {
   try {
     const providers = await Provider.find().select('-password')
     res.json(providers)
-
   } catch (error) {
     console.error(error.message)
-
-    res.status(500).json({
-      message: 'Error loading providers'
-    })
+    res.status(500).json({ message: 'Error loading providers' })
   }
 })
 
@@ -359,29 +337,19 @@ app.get('/api/admin/providers', async (req, res) => {
 app.get('/api/bookings', async (req, res) => {
   try {
     const { email, service } = req.query
-
     let filter = {}
 
-    if (email) {
-      filter.customerEmail = email.toLowerCase()
-    }
-
-    if (service) {
-      filter.service = service
-    }
+    if (email) filter.customerEmail = email.toLowerCase()
+    if (service) filter.service = service
 
     const bookings = await Booking.find(filter).sort({
       createdAt: -1
     })
 
     res.json(bookings)
-
   } catch (error) {
     console.error('Get Bookings Error:', error.message)
-
-    res.status(500).json({
-      message: 'Error loading bookings'
-    })
+    res.status(500).json({ message: 'Error loading bookings' })
   }
 })
 
@@ -393,13 +361,9 @@ app.get('/api/admin/bookings', async (req, res) => {
     })
 
     res.json(bookings)
-
   } catch (error) {
     console.error(error.message)
-
-    res.status(500).json({
-      message: 'Error loading all bookings'
-    })
+    res.status(500).json({ message: 'Error loading all bookings' })
   }
 })
 
@@ -428,13 +392,9 @@ app.post('/api/bookings', async (req, res) => {
       message: 'Booking successful!',
       booking
     })
-
   } catch (error) {
     console.error('Booking Error:', error.message)
-
-    res.status(500).json({
-      message: 'Booking failed'
-    })
+    res.status(500).json({ message: 'Booking failed' })
   }
 })
 
@@ -456,19 +416,15 @@ app.put('/api/bookings/:id', async (req, res) => {
     )
 
     if (!booking) {
-      return res.status(404).json({
-        message: 'Booking not found'
-      })
+      return res.status(404).json({ message: 'Booking not found' })
     }
 
     res.json({
       message: 'Booking status updated successfully!',
       booking
     })
-
   } catch (error) {
     console.error('Update Booking Error:', error.message)
-
     res.status(500).json({
       message: 'Could not update booking status'
     })
