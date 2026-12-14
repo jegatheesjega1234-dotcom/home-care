@@ -9,6 +9,22 @@ const bookingSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  customerPhone: {
+    type: String,
+    required: true
+  },
+  providerName: {
+    type: String,
+    default: ''
+  },
+  providerEmail: {
+    type: String,
+    default: ''
+  },
+  providerPhone: {
+    type: String,
+    default: ''
+  },
   service: {
     type: String,
     required: true
